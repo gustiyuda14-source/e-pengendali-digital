@@ -244,21 +244,36 @@ def plan_week_value(form: dict, c11n: int, minggu: int) -> dict:
     vol_other = sum(x for w, x in form["vols"].items() if w != minggu)
 
     pag_new = c11n - pag_other
+
+    # Volume TOTAL-BASED seperti pag: (pag YTD / harga satuan) − volume yang sudah tersimpan.
+    # Hitungan per pekan (pag pekan / nps) meninggalkan selisih permanen tiap pagu direvisi,
+    # karena harga satuan ikut berubah (impor RAK Perubahan 6 Nov 2026 → 19 rekening kurang volume).
+    nps = v["nilaiPerSatuan"]
+    vol_cap = min(v["targetVolKum"], v["totalVolTahun"]) - v["realVolKum"] - vol_other
+    vol_cap = max(0.0, math.floor(vol_cap * 100 + 1e-6) / 100)   # +1e-6: 12 − 11.91 = 0.0899…
+
+    def _vol_of(pag: float) -> float:
+        if nps <= 0:
+            return 0.0
+        # Batas bawah 0, kecuali pekan ini sudah berisi koreksi negatif manual: jangan dibatalkan.
+        return max(min(0.0, form["vols"][minggu]),
+                   round((v["realPagKum"] + pag_other + pag) / nps - v["realVolKum"] - vol_other, 2))
+
     # Cek sinkron DULUAN — kalau pekan target sudah persis = pag_new (termasuk
     # kasus pag_new negatif hasil koreksi manual, lihat
     # [[epengendalian-negative-week-correction]]), jangan keburu blocked.
     if abs(pag_new - form["pags"][minggu]) < 0.5:
+        vol_new = min(_vol_of(pag_new), vol_cap)
+        if pag_new >= 0 and vol_new > form["vols"][minggu] + 0.011:
+            return {"status": "submit", "pag": int(round(pag_new)), "vol": vol_new,
+                    "note": f"koreksi volume saja (pag tetap, vol pekan ini {form['vols'][minggu]} → {vol_new})"}
         return {"status": "sync", "pag": int(round(pag_new)), "vol": form["vols"][minggu],
                 "note": "sudah sinkron dengan SPJ"}
     if pag_new < 0:
         return {"status": "blocked", "pag": 0, "vol": 0.0,
                 "note": f"total pekan lain (Rp {pag_other:,.0f}) > c11n SPJ (Rp {c11n:,}) — cek manual"}
 
-    nps = v["nilaiPerSatuan"]
     note = ""
-
-    def _vol_of(pag: float) -> float:
-        return round(pag / nps, 2) if nps > 0 else 0.0
 
     # Cap target kas bulanan (soft, admin-set oleh Biro) — kalau pag_new melebihi
     # sisa cap TAPI masih ada ruang (sisa > 0), clamp ke sisa itu dan submit
@@ -290,11 +305,9 @@ def plan_week_value(form: dict, c11n: int, minggu: int) -> dict:
     # pag tanpa re-clamp pernah bikin vol lolos di atas cap (server lalu diam-diam
     # clamp sendiri saat simpan → verifikasi kita salah lapor "gagal").
     vol_new = _vol_of(pag_new)
-    vol_cap = min(v["targetVolKum"], v["totalVolTahun"]) - v["realVolKum"] - vol_other
     if vol_new > vol_cap + 0.001:
-        clamped = max(0.0, math.floor(vol_cap * 100) / 100)
-        note = (note + " | " if note else "") + f"vol {vol_new} > cap {vol_cap:.2f} → clamp ke {clamped}"
-        vol_new = clamped
+        note = (note + " | " if note else "") + f"vol {vol_new} > cap {vol_cap:.2f} → clamp ke {vol_cap}"
+        vol_new = vol_cap
 
     return {"status": "submit", "pag": int(round(pag_new)), "vol": vol_new, "note": note}
 
