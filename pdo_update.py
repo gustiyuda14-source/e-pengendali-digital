@@ -425,7 +425,7 @@ def build_plan(baseline: dict, pdf_data: dict, c11p_mode: str = "rebase") -> dic
         new_dets = []
         used = set()
 
-        def compute_det(rk: str, rows: list, fallback_pagu: int, fallback_old: dict | None):
+        def compute_det(rk: str, rows: list, fallback_old: dict | None):
             """Compute c10/c11p/c11n/total/delta untuk satu rekening detail.
 
             Prinsip TOTAL-BASED (berlaku universal ke SEMUA section: LS-Gaji /
@@ -445,7 +445,7 @@ def build_plan(baseline: dict, pdf_data: dict, c11p_mode: str = "rebase") -> dic
             c10_sum = sum(r["c10"] + r["ls_gaji_lalu"] + r["ls_bj_lalu"] for r in rows)
             c11_sum = sum(r["c11"] + r["ls_gaji_kini"] + r["ls_bj_kini"] for r in rows)
             p_sum = sum(r["pagu"] for r in rows)
-            p_use = p_sum if p_sum > 0 else fallback_pagu
+            p_use = p_sum   # pagu 0 itu sah (rekening dinolkan APBD-P), jangan pakai pagu lama
             total_d = c10_sum + c11_sum        # kumulatif = Kol.13, selalu benar
             sisa_d = p_use - total_d
             nama = rows[0]["nama"] if rows else (fallback_old["n"] if fallback_old else rk)
@@ -488,13 +488,13 @@ def build_plan(baseline: dict, pdf_data: dict, c11p_mode: str = "rebase") -> dic
                     total=c10_roll, sisa=od["p"] - c10_roll, delta=0,
                 ))
             else:
-                new_dets.append(compute_det(rk, rows, od["p"], od))
+                new_dets.append(compute_det(rk, rows, od))
 
         # 2. Append rekening baru di PDF
         for rk, rows in pdf_by_k.items():
             if rk in used:
                 continue
-            new_dets.append(compute_det(rk, rows, 0, None))
+            new_dets.append(compute_det(rk, rows, None))
 
         item_new[k] = dict(
             kode=k, nama=nd["nama"], p=p_new, sk=nd["sk"],
