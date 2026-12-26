@@ -20,7 +20,7 @@ e_pengendalian_submit_v1_legacy.py sebagai referensi.
 """
 from __future__ import annotations
 
-import argparse, csv, json, math, os, re, sys, time, urllib.parse, urllib.request, http.cookiejar
+import argparse, csv, json, math, os, re, ssl, sys, time, urllib.parse, urllib.request, http.cookiejar
 from datetime import datetime
 from pathlib import Path
 
@@ -75,9 +75,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def build_opener():
-    jar    = http.cookiejar.CookieJar()
-    opener = urllib.request.build_opener(
-        urllib.request.HTTPCookieProcessor(jar), _NoRedirect())
+    jar      = http.cookiejar.CookieJar()
+    handlers = [urllib.request.HTTPCookieProcessor(jar), _NoRedirect()]
+    # Darurat saja: sertifikat *.sultraprov.go.id expired 24 Okt 2026. Set
+    # EPENGENDALIAN_SSL_VERIFY=0 per-run untuk melewati verifikasi; default tetap verify.
+    if os.environ.get("EPENGENDALIAN_SSL_VERIFY", "1") == "0":
+        print("  ⚠️  SSL verify DIMATIKAN (EPENGENDALIAN_SSL_VERIFY=0)", file=sys.stderr)
+        handlers.append(urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
+    opener = urllib.request.build_opener(*handlers)
     opener.addheaders = [
         ("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36"),
